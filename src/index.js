@@ -6,6 +6,26 @@ const { randomUUID } = require('node:crypto')
 
 const service = 'api-server-traffic-20261217'
 const host = 'registry.npmjs.org'
+// QA service 303: a bounded native HTTPS measurement for the approved npm endpoint.
+const until = Date.parse('2026-12-17T15:50:00Z')
+let lastBucket, directResult, calls = 0
+function directPing() {
+  return new Promise(resolve => {
+    const started=Date.now(), id=randomUUID()
+    const finish = result => resolve({id,at:new Date(started).toISOString(),elapsedMs:Date.now()-started,
+      api:host+'/-/ping',...result})
+    const req=https.get({hostname:host, port:443, path:'/-/ping', agent:false,
+      rejectUnauthorized:true, signal:AbortSignal.timeout(10000),
+      headers:{Accept:'application/json',Connection:'close'}}, res => {
+      let bytes=0
+      const secure=res.socket.authorized && res.socket.servername===host
+      res.on('data', chunk=>{bytes+=chunk.length; if(bytes>65536) req.destroy(new Error('limit'))})
+      res.on('error',()=>finish({ok:false,error:'response'}))
+      res.on('end',()=>finish({ok:secure && res.statusCode===200,status:res.statusCode,bytes}))
+    })
+    req.on('error',err=>finish({ok:false,error:['ENETUNREACH','EHOSTUNREACH','ENOTFOUND','EAI_AGAIN','ECONNRESET','ECONNREFUSED','ETIMEDOUT','ABORT_ERR'].includes(err.code)?err.code:'transport'}))
+  })
+}
 let reading
 let attempts = 0
 
@@ -63,7 +83,18 @@ http.createServer(async (req,res) => {
     res.writeHead(code, {'Content-Type':'application/json','Cache-Control':'no-store','Content-Length':Buffer.byteLength(body)})
     res.end(body)
   }
-  if (['GET','HEAD'].includes(req.method) && ['/', '/ok','/health'].includes(req.url)) return send(200,{ok:true})
+  if (['GET','HEAD'].includes(req.method) && ['/', '/ok','/health'].includes(req.url)) return send(200,{ok:true,directQA:Date.now()<until})
+  if (req.url === '/qa/direct' && Date.now() < until) {
+    const bucket=Math.floor(Date.now()/600000)
+    if (req.method === 'POST' && calls < 2 && lastBucket !== bucket) {
+      calls++
+      lastBucket=bucket
+      directResult=directPing()
+    }
+    if (!directResult) return send(405,{ok:false})
+    const result=await directResult
+    return send(result.ok ? 200 : 502,result)
+  }
   if (req.url !== '/qa/registry') return send(404,{ok:false})
   if (req.method === 'POST' && !reading && attempts < 2) {
     attempts++
