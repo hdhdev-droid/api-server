@@ -12,7 +12,7 @@ app.get(['/', '/health','/ok'], (_, res) => res.json({service:'stack-node',ok:tr
 app.get('/api/health',async (req,res) => {
   if (req.headers.origin === origin) res.set('Access-Control-Allow-Origin', origin)
   res.vary('Origin').set('Cache-Control','no-store')
-  let db, check='configuration'
+  let db, check='configuration', engine='unknown'
   try {
     if (process.env.DB_HOST && process.env.DB_USER && process.env.DB_NAME && process.env.DB_PASSWORD) {
       check='connection'
@@ -21,7 +21,8 @@ app.get('/api/health',async (req,res) => {
         user:process.env.DB_USER, database:process.env.DB_NAME, password:process.env.DB_PASSWORD,
         connectTimeout:5000, multipleStatements:false
       })
-      const [rows]=await db.query({sql:'SELECT 1 AS ok', timeout:5000})
+      const [rows]=await db.query({sql:"SELECT 1 AS ok, LOCATE('mariadb', LOWER(VERSION())) > 0 AS is_maria", timeout:5000})
+      engine=Number(rows[0].is_maria)===1?'MariaDB':'MySQL'
       check=rows[0].ok===1?'ok':'unexpected'
     }
   } catch (err) {
@@ -29,7 +30,7 @@ app.get('/api/health',async (req,res) => {
       EHOSTUNREACH:'route', ER_ACCESS_DENIED_ERROR:'authentication', ER_BAD_DB_ERROR:'database',
       ER_HOST_NOT_PRIVILEGED:'access',ER_NOT_SUPPORTED_AUTH_MODE:'driver',PROTOCOL_CONNECTION_LOST:'closed'})[err.code] || 'connection'
   } finally { db?.destroy() }
-  res.status(check==='ok'?200:503).json({service:'stack-node',ok:check==='ok',check,engine:'MySQL',requestId:randomUUID()})
+  res.status(check==='ok'?200:503).json({service:'stack-node',ok:check==='ok',check,engine,requestId:randomUUID()})
 })
 // Confirm the explicitly paired internal WEB alias without publishing network information.
 app.get('/api/peer',(_,res)=>{
