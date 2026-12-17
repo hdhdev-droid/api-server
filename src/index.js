@@ -24,7 +24,11 @@ app.get('/api/health',async (req,res) => {
       const [rows]=await db.query({sql:'SELECT 1 AS ok', timeout:5000})
       check=rows[0].ok===1?'ok':'unexpected'
     }
-  } catch { check='connection' } finally { db?.destroy() }
+  } catch (err) {
+    check=({ENOTFOUND:'dns',EAI_AGAIN:'dns',ECONNREFUSED:'refused',ETIMEDOUT:'timeout',ENETUNREACH:'route',
+      EHOSTUNREACH:'route', ER_ACCESS_DENIED_ERROR:'authentication', ER_BAD_DB_ERROR:'database',
+      ER_HOST_NOT_PRIVILEGED:'access',ER_NOT_SUPPORTED_AUTH_MODE:'driver',PROTOCOL_CONNECTION_LOST:'closed'})[err.code] || 'connection'
+  } finally { db?.destroy() }
   res.status(check==='ok'?200:503).json({service:'stack-node',ok:check==='ok',check,engine:'MySQL',requestId:randomUUID()})
 })
 // Confirm the explicitly paired internal WEB alias without publishing network information.
