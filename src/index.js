@@ -5,12 +5,12 @@ const { randomUUID } = require('node:crypto')
 const http = require('node:http')
 const app = express()
 const web = 'qa-stack-1218-web'
-const origin = 'https://' + web + '.agent99.cloud'
+const allowedOrigins = new Set(['https://' + web + '.agent99.cloud', 'https://' + web + '.app.agent99.cloud'])
 const tag = 'stack-check-1218'
 app.disable('x-powered-by')
 app.get(['/', '/health','/ok'], (_, res) => res.json({service:'stack-node',ok:true}))
 app.get('/api/health',async (req,res) => {
-  if (req.headers.origin === origin) res.set('Access-Control-Allow-Origin', origin)
+  if (allowedOrigins.has(req.headers.origin)) res.set('Access-Control-Allow-Origin', req.headers.origin)
   res.vary('Origin').set('Cache-Control','no-store')
   let db, check='configuration', engine='unknown'
   try {
